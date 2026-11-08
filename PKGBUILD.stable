@@ -1,16 +1,17 @@
 # Maintainer: dimflix <dimflix.official@gmail.com>
-pkgname=qthrone-bin
-pkgver=rawline-1.0
+pkgname=rawline-bin
+pkgver=1.0
 pkgrel=1
 pkgdesc="Cross-platform GUI proxy utility (binary release)"
 arch=('x86_64')
-url="https://github.com/ttrroyy/qThrone"
+url="https://github.com/ttrroyy/Rawline"
 license=('GPL3')
-provides=('qthrone')
-conflicts=('qthrone')
+provides=('rawline')
+conflicts=('qthrone' 'qthrone-bin')
+replaces=('qthrone-bin')
 options=('!strip' '!debug')
-source=("https://github.com/ttrroyy/qThrone/releases/download/v${pkgver}/qThrone-${pkgver}-arch-x86_64.pkg.tar.zst")
-sha256sums=('0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5')
+source=("https://github.com/ttrroyy/Rawline/releases/download/rawline-${pkgver}/Rawline-${pkgver}-arch-x86_64.pkg.tar.zst")
+sha256sums=('36e1f1bfb840a83cb8961722d530b6bf72fc155ee4a08dd10ac7a007847f9d97')
 
 package() {
     cp -a "${srcdir}"/* "${pkgdir}/"

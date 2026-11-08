@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+env:
+  UPSTREAM_REPO: ttrroyy/Rawline
+  PKGNAME: rawline-bin
+
 jobs:
   deploy-stable:
     runs-on: ubuntu-latest
@@ -24,29 +28,53 @@ jobs:
       - name: Get upstream release version and SHA256
         id: get_version
         run: |
-          DATA=$(curl -sL https://api.github.com/repos/ttrroyy/qThrone/releases/latest)
+          DATA=$(curl -sL "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")
           TAG=$(echo "$DATA" | jq -r '.tag_name')
-          VERSION="${TAG#v}"
-          CURRENT_VER=$(grep -Po '^pkgver=\K.*' PKGBUILD.stable)
-          echo "Upstream: $VERSION | Local: $CURRENT_VER"
-          if [ "$VERSION" != "$CURRENT_VER" ] && [ "$VERSION" != "null" ]; then
-            echo "updated=true" >> $GITHUB_OUTPUT
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            ASSET_NAME="qThrone-${VERSION}-arch-x86_64.pkg.tar.zst"
-            DIGEST=$(echo "$DATA" | jq -r ".assets[] | select(.name == \"$ASSET_NAME\") | .digest // empty")
-            if [ -n "$DIGEST" ]; then
-              HASH="${DIGEST#sha256:}"
-            else
-              URL="https://github.com/ttrroyy/qThrone/releases/download/v${VERSION}/${ASSET_NAME}"
-              HASH=$(curl -sL "$URL" | sha256sum | cut -d' ' -f1)
-            fi
-            echo "hash=$HASH" >> $GITHUB_OUTPUT
-          else
+          if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
+            echo "No upstream release found"
             echo "updated=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          # Accept both old (v1.9.x) and new (rawline-1.0) tag styles
+          VERSION="${TAG#v}"
+          VERSION="${VERSION#rawline-}"
+          CURRENT_VER=$(grep -Po '^pkgver=\K.*' PKGBUILD.stable)
+          echo "Upstream: $TAG (version: $VERSION) | Local: $CURRENT_VER"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+          ASSET_NAME="Rawline-${VERSION}-arch-x86_64.pkg.tar.zst"
+          DIGEST=$(echo "$DATA" | jq -r ".assets[] | select(.name == \"$ASSET_NAME\") | .digest // empty")
+          if [ -n "$DIGEST" ]; then
+            HASH="${DIGEST#sha256:}"
+          else
+            URL="https://github.com/${UPSTREAM_REPO}/releases/download/${TAG}/${ASSET_NAME}"
+            HASH=$(curl -sL "$URL" | sha256sum | cut -d' ' -f1)
+          fi
+          echo "hash=$HASH" >> $GITHUB_OUTPUT
+
+          # Fail loudly instead of committing a dead URL into the PKGBUILD
+          PKG_URL="https://github.com/${UPSTREAM_REPO}/releases/download/rawline-${VERSION}/${ASSET_NAME}"
+          CODE=$(curl -sIL -o /dev/null -w '%{http_code}' "$PKG_URL")
+          echo "Asset URL $PKG_URL -> HTTP $CODE"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Asset not found at $PKG_URL"
+            exit 1
+          fi
+
+          if [ "$VERSION" != "$CURRENT_VER" ]; then
+            echo "version_changed=true" >> $GITHUB_OUTPUT
+          else
+            echo "version_changed=false" >> $GITHUB_OUTPUT
+          fi
+          # Deploy on push/dispatch even without a version bump (e.g. renames)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$VERSION" = "$CURRENT_VER" ]; then
+            echo "updated=false" >> $GITHUB_OUTPUT
+          else
+            echo "updated=true" >> $GITHUB_OUTPUT
           fi
 
       - name: Update Stable PKGBUILD
-        if: steps.get_version.outputs.updated == 'true'
+        if: steps.get_version.outputs.version_changed == 'true'
         run: |
           sed -i \
             -e "s/^pkgver=.*/pkgver=${{ steps.get_version.outputs.version }}/" \
@@ -55,14 +83,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add PKGBUILD.stable
-          git commit -m "chore: bump qThrone to v${{ steps.get_version.outputs.version }}"
+          git commit -m "chore: bump Rawline to v${{ steps.get_version.outputs.version }} [skip ci]"
           git push
 
       - name: Deploy Stable version
         if: steps.get_version.outputs.updated == 'true'
         uses: KSXGitHub/github-actions-deploy-aur@master
         with:
-          pkgname: qthrone-bin
+          pkgname: ${{ env.PKGNAME }}
           pkgbuild: ./PKGBUILD.stable
           commit_username: ${{ secrets.AUR_USERNAME }}
           commit_email: ${{ secrets.AUR_EMAIL }}
